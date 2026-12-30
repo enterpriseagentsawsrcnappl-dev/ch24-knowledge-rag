@@ -1,0 +1,27 @@
+# Local stack: the API plus PostgreSQL 16 with pgvector.
+# Run: docker compose up --build   then open http://localhost:19024/docs
+# Passwords below are local-only demo values; never reuse them outside this stack.
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: knowledge
+      POSTGRES_PASSWORD: knowledge-local
+      POSTGRES_DB: knowledge
+    ports: ["25024:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U knowledge -d knowledge"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: .
+    environment:
+      KNOWLEDGE_DATABASE_URL: postgresql://knowledge:knowledge-local@postgres:5432/knowledge
+      KNOWLEDGE_EMBEDDING_PROVIDER: local
+      KNOWLEDGE_EMBEDDING_DIMENSIONS: "256"
+      # KNOWLEDGE_RETRIEVAL_RECALL_TARGET is a placeholder: leave unset until the knowledge owner agrees it.
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports: ["19024:8000"]
