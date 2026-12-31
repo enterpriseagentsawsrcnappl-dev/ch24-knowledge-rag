@@ -1,5 +1,6 @@
 # Local stack: the API plus PostgreSQL 16 with pgvector.
-# Run: docker compose up --build   then open http://localhost:19024/docs
+# Run: docker compose up --build
+# Then open the UI at http://localhost:18024 (Swagger UI at http://localhost:19024/docs).
 # Passwords below are local-only demo values; never reuse them outside this stack.
 services:
   postgres:
@@ -25,3 +26,18 @@ services:
       postgres:
         condition: service_healthy
     ports: ["19024:8000"]
+
+  ui:
+    build: ./ui
+    image: ch24-knowledge-rag-ui:local
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports: ["18024:18024"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:18024/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5

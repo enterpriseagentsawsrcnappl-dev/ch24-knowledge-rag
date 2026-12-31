@@ -60,6 +60,8 @@ stateDiagram-v2
 | `app/seed.py` | Synthetic demo policies (one per level) and the labelled question set |
 | `app/main.py` | FastAPI app; every route has tags, a summary and typed models |
 | `tests/unit/` | 88 offline tests |
+| `ui/` | React UI (Vite, TypeScript, vitest): Overview, API reference, Knowledge Base, Check My Understanding |
+| `docker-compose.yml` | Stack: `postgres` (pgvector), `api` (19024) and `ui` (18024) |
 
 ## How to run
 
@@ -71,13 +73,16 @@ pip install -e ".[test]"
 python -m pytest -q -p no:cacheprovider tests/unit --cov=app --cov-report=term
 ```
 
-The full stack (API on port 19024, pgvector Postgres on 25024):
+The full stack with docker compose (UI on port 18024, API on 19024, pgvector Postgres on 25024):
 
 ```bash
 docker compose up --build
 curl http://localhost:19024/health/ready
-open http://localhost:19024/docs
+open http://localhost:18024      # the UI
+open http://localhost:19024/docs # Swagger UI
 ```
+
+The `api` service must be healthy before the `ui` service starts. `docker compose down` stops both.
 
 Identity comes from gateway headers, not the body: `X-Tenant-Id`, `X-Principal-Id` and `X-Roles` (comma-separated).
 Missing `X-Tenant-Id` or `X-Principal-Id` returns 401. Try the demo roles `employee`, `knowledge_owner` and
@@ -86,6 +91,35 @@ Missing `X-Tenant-Id` or `X-Principal-Id` returns 401. Try the demo roles `emplo
 ```bash
 H='-H X-Tenant-Id:tenant-demo -H X-Principal-Id:emp-1 -H X-Roles:employee'
 curl $H http://localhost:19024/v1/collections
+```
+
+## UI
+
+The UI is a Vite and React 18 app in `ui/`, built on the same shell as the course's ch30 project. It is served on
+**port 18024**. Its dev and preview servers proxy `/v1`, `/health`, `/openapi.json` and `/docs` to the API (port 19024 locally,
+`http://api:8000` inside compose).
+
+Left menu, in order:
+
+- **Overview**: the ingestion and retrieval flows as animated SVG diagrams, status cards from `/health/ready` and
+  `/v1/collections`, and a question box that calls `search` and `answers`.
+- **API reference**: every operation in `/openapi.json` with its method, path, summary, tags, request and response models,
+  and a link to Swagger UI at `/docs`.
+- **Knowledge Base**: **Term glossary**, **About this Project** and **Tools & Frameworks**. The **Code explainer** is a tab
+  in the same section.
+- **Check My Understanding** (bottom of the menu): ten multiple-choice questions, four options each, one correct answer, with
+  an explanation.
+
+The role picker in the top bar changes the `X-Roles` header the UI sends (`employee`, `knowledge_owner` or
+`data_governance`). The UI sends the tenant and principal as fixed demo values.
+
+Run the UI on its own against a running API (from `ui/`):
+
+```bash
+npm ci
+npm run dev        # http://localhost:18024, proxies to localhost:19024
+npm test           # vitest, offline: no backend needed
+npm run build      # typecheck and production build
 ```
 
 ## Endpoints
@@ -196,16 +230,21 @@ Also covered: the API (status codes, validation, error envelope, Swagger and Ope
 the MCP tool list and tool calls, masking, the local source adapter (including path traversal refusal), and the labelled
 recall mechanism.
 
+UI tests (offline, vitest with jsdom, no backend): `cd ui && npm test` runs **36 tests, all passing**, covering the
+glossary (20 terms, each with a location that exists), the check-my-understanding questions (10, four options, one correct
+index), the code excerpts (each line is copied from the named file), the About page quotes, the OpenAPI rendering (13 operations
+from a fixture of the real `/openapi.json`), the routing of every menu item, and the search and role behaviour on the Overview.
+`npm run build` (typecheck and Vite build) passes.
+
 ## Not exercised
 
-- **Live compose stack.** Docker was not running in this pass, so `docker compose up` was not run. `docker compose config`
-  was not run either. The compose file was checked only as YAML.
+- **Live compose stack.** `docker compose up --build` was run for the UI pass and the API, PostgreSQL and UI containers became healthy.
+  `docker compose config` was run on the compose file. The AWS parts of the stack are not part of that run.
 - **PostgresStore.** Its SQL (pgvector distance, `to_tsquery`, HNSW and GIN indexes, `ON CONFLICT` on the partial live-checksum
   index) runs only under compose, not in the offline tests.
 - **AWS adapters.** `S3Source` (listing, reading, bounded timeouts and retries) and `BedrockEmbedder` (Titan V2 `invoke_model`)
   need AWS credentials and an account. No test calls AWS.
 - **Live recall.** The recall number is measured only on the six-question demo set. The target is not set.
-- **Screenshots.** None: no UI was built and Docker was not running.
 - **Production readiness.** Local tests do not show it. The PRD's Week 3 AWS deployment, dashboards and runbook are not part of this folder.
 
 ## Deviations from the PRD and the monorepo folder
@@ -267,3 +306,23 @@ recall mechanism.
    Answer: The PRD says failures are reported, never treated as success. The failed document keeps its step list, so an
    operator can see which step failed. Re-uploading the same bytes after the fix runs the pipeline again, because a failed
    document is not a live document.
+
+## Screenshots
+
+UI screenshots, taken with headless Chrome from the running compose stack (`http://localhost:18024`):
+
+| Page | Screenshot |
+|---|---|
+| Overview: flows, status cards, question box | [overview.png](docs/screenshots/overview.png) |
+| API reference: every operation | [api-reference.png](docs/screenshots/api-reference.png) |
+| Knowledge Base: term glossary | [knowledge-glossary.png](docs/screenshots/knowledge-glossary.png) |
+| Knowledge Base: About this Project | [knowledge-about.png](docs/screenshots/knowledge-about.png) |
+| Knowledge Base: Tools & Frameworks | [knowledge-tools.png](docs/screenshots/knowledge-tools.png) |
+| Knowledge Base: Code explainer tab | [knowledge-code.png](docs/screenshots/knowledge-code.png) |
+| Check My Understanding | [check-my-understanding.png](docs/screenshots/check-my-understanding.png) |
+
+**Compose verification (31 Dec 2026):** `docker compose up --build` started the API and PostgreSQL containers, and `GET http://localhost:19024/health/live` returned HTTP 200. Statements elsewhere in this README that say the stack was not run describe the original build pass; this check ran afterwards.
+
+![Swagger UI](docs/screenshots/swagger.png)
+
+Swagger UI (`/docs`), captured from the running docker compose stack.
